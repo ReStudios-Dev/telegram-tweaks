@@ -74,14 +74,35 @@ if [ -z "$(get_env APP_SECRET)" ]; then
 fi
 set_env COOKIE_SECURE 1
 set_env TRUST_PROXY 1
-port=$(get_env APP_PORT); port=${port:-8080}
-[[ $port =~ ^[0-9]+$ ]] || die "APP_PORT в $env_file должен быть числом"
+
+# --- Порт --------------------------------------------------------------------
+
+dc() { docker compose --project-directory "$dir" -f "$compose" "$@"; }
+
+# Порт, который уже занимает само приложение: при повторном запуске он не считается чужим.
+own_port=$(dc port app 8080 2>/dev/null || true); own_port=${own_port##*:}
+valid_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
+port_free() { [ "$1" = "$own_port" ] || ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+suggested=$(get_env APP_PORT)
+valid_port "$suggested" || suggested=8080
+while ! port_free "$suggested"; do
+  suggested=$((suggested + 1))
+  valid_port "$suggested" || die "не нашёл свободный порт"
+done
+while :; do
+  read -rp "Внутренний порт приложения, 1024-65535 [$suggested]: " port || die "ввод прерван"
+  port=${port:-$suggested}
+  if ! valid_port "$port"; then echo "Нужно число от 1024 до 65535."
+  elif ! port_free "$port"; then echo "Порт $port занят другой программой."
+  else break; fi
+done
+set_env APP_PORT "$port"
 umask 022
 
 # --- Приложение --------------------------------------------------------------
 
 say "Собираю и запускаю приложение"
-dc() { docker compose --project-directory "$dir" -f "$compose" "$@"; }
 dc up -d --build --wait || { dc logs --tail 30; die "приложение не запустилось, журнал выше"; }
 
 read -rp "Скачать голоса для озвучки, около 1 ГБ? [y/N]: " voices
