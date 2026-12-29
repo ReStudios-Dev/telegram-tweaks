@@ -169,8 +169,9 @@ fi
 say "Получаю сертификат"
 account=(--register-unsafely-without-email)
 [ -n "$email" ] && account=(--email "$email" --no-eff-email)
-certbot --nginx -n --agree-tos "${account[@]}" --redirect --keep-until-expiring -d "$domain" \
-  || die "сертификат не получен. Проверьте, что $domain указывает на этот сервер, а порты 80 и 443 открыты, и запустите снова"
+# --cert-name: отдельный сертификат, чужие на этом сервере certbot не трогает.
+certbot --nginx -n --agree-tos "${account[@]}" --redirect --keep-until-expiring --cert-name "$domain" -d "$domain" \
+  || die "сертификат не получен, причина выше. Частая: $domain не указывает на этот сервер или закрыты порты 80 и 443"
 
 say "Готово: https://$domain"
 echo "Сертификат продлевается сам. Журнал: docker compose -f $compose logs -f"
