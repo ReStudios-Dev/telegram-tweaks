@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.pem
+.DS_Store
+.idea/
+node_modules/
+web/dist/
+backend/data/
+bin/

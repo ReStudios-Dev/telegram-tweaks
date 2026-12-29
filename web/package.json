@@ -1,0 +1,31 @@
+{
+  "name": "tgtweaks-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "gen": "protoc -I ../proto --plugin=./node_modules/.bin/protoc-gen-es --es_out=src/gen --es_opt=target=ts ../proto/tgtweaks/v1/protocol.proto"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@fontsource-variable/golos-text": "^6.0.0",
+    "lucide-react": "^1.96.0",
+    "maplibre-gl": "^6.23.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "^2.17.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      ADDR: ":8080" # внутри контейнера всегда так, даже если в .env другое
+    # Наружу порт не открыт: из интернета приложение доступно через nginx (init-nginx.sh).
+    ports: ["127.0.0.1:${APP_PORT:-8080}:8080"]
+    volumes: ["data:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+volumes:
+  data:

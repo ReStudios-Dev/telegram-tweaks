@@ -1,0 +1,262 @@
+syntax = "proto3";
+
+package tgtweaks.v1;
+
+option go_package = "tgtweaks/internal/pb;pb";
+
+// Протокол WebSocket: каждое бинарное сообщение — ровно один конверт.
+//
+//  * Клиент нумерует запросы (id > 0), сервер отвечает конвертом с тем же reply_to.
+//  * reply_to == 0 — событие, которое сервер прислал сам.
+//
+// Новый сервис = свой .proto с сообщениями + новые ветки в oneof ниже.
+// Номера полей сгруппированы: 10–29 ядро, 100–199 live-метки, 200–299 голосовые и кружки, 300–399 озвучка, 400–499 дни рождения, дальше по сотне на сервис.
+
+message ClientEnvelope {
+  uint64 id = 1;
+  oneof payload {
+    Ping ping = 10;
+    StartPhoneLogin start_phone_login = 11;
+    StartQrLogin start_qr_login = 12;
+    SubmitCode submit_code = 13;
+    SubmitPassword submit_password = 14;
+    CancelLogin cancel_login = 15;
+    ListChats list_chats = 16;
+
+    ListShares list_shares = 100;
+    StartShare start_share = 101;
+    MoveShare move_share = 102;
+    StopShare stop_share = 103;
+
+    SendMedia send_media = 200;
+
+    ListVoices list_voices = 300;
+    Synthesize synthesize = 301;
+
+    StartBirthdayScan start_birthday_scan = 400;
+    StopBirthdayScan stop_birthday_scan = 401;
+  }
+}
+
+message ServerEnvelope {
+  uint64 reply_to = 1;
+  oneof payload {
+    Ack ack = 10;
+    Error error = 11;
+    AuthState auth_state = 12;
+    ChatList chat_list = 13;
+
+    ShareList share_list = 100;
+    ShareResults share_results = 101;
+    Share share_updated = 102;
+
+    MediaResults media_results = 200;
+
+    VoiceList voice_list = 300;
+    MediaInfo media_info = 301;
+
+    BirthdayScan birthday_scan = 400;
+  }
+}
+
+message Ping {}
+message Ack {}
+
+message Error {
+  // Стабильный машинный код, текст для человека подбирает клиент.
+  string code = 1;
+  uint32 retry_after_sec = 2;
+}
+
+// ---- Вход ----
+
+message StartPhoneLogin { string phone = 1; }
+message StartQrLogin {}
+message SubmitCode { string code = 1; }
+message SubmitPassword { string password = 1; }
+message CancelLogin {}
+
+message AuthState {
+  oneof state {
+    Anonymous anonymous = 1;
+    WaitCode wait_code = 2;
+    WaitPassword wait_password = 3;
+    WaitQr wait_qr = 4;
+    // Вход удался: билет меняется на HttpOnly-cookie через POST /api/session.
+    SessionTicket ticket = 5;
+    Profile ready = 6;
+  }
+  // Почему предыдущий шаг не прошёл (неверный код и т. п.).
+  Error error = 10;
+  bool demo = 11;
+}
+
+message Anonymous {}
+message WaitCode {
+  enum Channel {
+    CHANNEL_UNSPECIFIED = 0;
+    CHANNEL_APP = 1;
+    CHANNEL_SMS = 2;
+    CHANNEL_CALL = 3;
+    CHANNEL_EMAIL = 4;
+  }
+  Channel channel = 1;
+  uint32 length = 2;
+}
+message WaitPassword { string hint = 1; }
+message WaitQr {
+  string url = 1;
+  int64 expires_at = 2;
+}
+message SessionTicket { string ticket = 1; }
+
+message Profile {
+  int64 user_id = 1;
+  string name = 2;
+  string username = 3;
+  bytes avatar = 4;
+}
+
+// ---- Чаты ----
+
+message ListChats { bool refresh = 1; }
+
+message Chat {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_USER = 1;
+    KIND_BOT = 2;
+    KIND_GROUP = 3;
+    KIND_SELF = 4;
+  }
+  string id = 1;
+  Kind kind = 2;
+  string title = 3;
+  string username = 4;
+  uint32 members = 5;
+  bytes avatar = 6; // JPEG-миниатюра около 40px
+}
+
+message ChatList {
+  repeated Chat chats = 1;
+  bool truncated = 2;
+}
+
+// ---- Live-метки ----
+
+message GeoPoint {
+  double lat = 1;
+  double lng = 2;
+}
+
+message Share {
+  string id = 1;
+  string chat_id = 2;
+  string chat_title = 3;
+  GeoPoint point = 4;
+  int64 started_at = 5;
+  int64 updated_at = 6;
+  int64 expires_at = 7; // 0 — без ограничения
+  bool ended = 8;
+}
+
+message ListShares {}
+message ShareList { repeated Share shares = 1; }
+
+message StartShare {
+  repeated string chat_ids = 1;
+  GeoPoint point = 2;
+  uint32 period_sec = 3; // 0 — пока не остановлю
+}
+message MoveShare {
+  repeated string share_ids = 1;
+  GeoPoint point = 2;
+}
+message StopShare { repeated string share_ids = 1; }
+
+// Операция над несколькими чатами может пройти частично, поэтому результат — по каждому.
+message ShareResults {
+  repeated ShareResult results = 1;
+}
+message ShareResult {
+  string chat_id = 1;
+  oneof outcome {
+    Share share = 2;
+    Error error = 3;
+  }
+}
+
+// ---- Голосовые и кружки ----
+
+// Ответ на POST /api/media (сам файл едет по HTTP, чтобы не забивать сокет) и на Synthesize.
+message MediaInfo {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_VOICE = 1;
+    KIND_ROUND = 2;
+  }
+  string id = 1; // готовый файл доступен по GET /api/media/{id}
+  Kind kind = 2;
+  uint32 duration_sec = 3;
+  bool truncated = 4; // исходник длиннее, чем разрешает Telegram
+  bytes waveform = 5; // 100 уровней громкости 0–31, только у голосовых
+}
+
+message SendMedia {
+  string media_id = 1;
+  repeated string chat_ids = 2;
+}
+message MediaResults { repeated MediaResult results = 1; }
+message MediaResult {
+  string chat_id = 1;
+  Error error = 2; // не задано - отправлено
+}
+
+// ---- Озвучка текста ----
+
+message ListVoices {}
+message Voice {
+  string id = 1;
+  string name = 2;
+  bool female = 3;
+  string language = 4; // ru, uk, en
+}
+message VoiceList { repeated Voice voices = 1; }
+
+// Результат - обычное голосовое: его можно прослушать и отправить через SendMedia.
+message Synthesize {
+  string voice_id = 1;
+  string text = 2;
+  double speed = 3; // 1 - обычная скорость
+}
+
+// ---- Дни рождения ----
+
+// Telegram отдаёт дни рождения по одному человеку, поэтому поиск идёт в фоне.
+// Ответ - полный снимок, дальше сервер сам присылает BirthdayScan с новыми людьми.
+message StartBirthdayScan { string source = 1; } // "contacts" или id группы
+message StopBirthdayScan {}
+
+message BirthdayScan {
+  string scan_id = 1;
+  uint32 seq = 2; // порядок обновлений; people надо объединять при любом seq
+  string source = 3;
+  uint32 total = 4;
+  uint32 checked = 5;
+  bool running = 6;
+  bool more = 7; // проверены не все, можно запустить ещё раз
+  bool truncated = 8; // Telegram показал не всех участников
+  int64 paused_until = 9; // 0 - без паузы
+  repeated BirthdayPerson people = 10;
+  Error error = 11;
+}
+
+message BirthdayPerson {
+  string chat_id = 1;
+  string name = 2;
+  string username = 3;
+  bytes avatar = 4;
+  uint32 day = 5;
+  uint32 month = 6;
+  uint32 year = 7; // 0 - человек скрыл год
+}
